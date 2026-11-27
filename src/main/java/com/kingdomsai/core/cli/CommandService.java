@@ -54,7 +54,8 @@ public final class CommandService {
             "help", "found", "status", "npc", "say", "assign", "deadline", "cancel", "blueprint", "build", "blueprints", "projects", "army", "economy", "territory",
             "claim", "tax", "law", "diplomacy", "war", "order", "ai", "events", "chronicle", "debug", "replay", "rivals",
             "chains", "chain", "books", "book", "call", "follow", "dismiss", "village", "job", "jobs", "bag", "report", "mark", "marks",
-            "attack", "retreat", "settle", "campaigns", "captives", "purge", "enslave", "free", "confirm", "abort", "life", "perf", "roteiro");
+            "attack", "retreat", "settle", "campaigns", "captives", "purge", "enslave", "free", "confirm", "abort", "life", "perf", "roteiro",
+            "petitions", "approve", "reject", "decrees", "decree", "revoke", "civic");
 
     private final KingdomsCore core;
     private Notifier notifier = (p, l) -> {};
@@ -217,6 +218,17 @@ public final class CommandService {
             case "blueprint", "planta" -> blueprintCmd(k, player, a, out);
             case "projects", "obras" -> projects(k, out);
             case "army", "exercito" -> army(k, player, a, out);
+            case "petitions", "peticoes", "petições" -> petitions(k, out);
+            case "approve", "aprovar" -> petitionVerdict(k, player, a, true, out);
+            case "reject", "rejeitar", "negar" -> petitionVerdict(k, player, a, false, out);
+            case "decrees", "decretos", "leis" -> decrees(k, out);
+            case "decree", "decretar" -> {
+                if (a.length < 2) { out.add("Uso: decree <texto da lei>"); return; }
+                String text = rest(a, 1);
+                act(k, player, ActionType.DECREE, out, "text", text, "effect", com.kingdomsai.core.civic.Decree.guessEffect(text));
+            }
+            case "revoke", "revogar" -> act(k, player, ActionType.REVOKE, out, "decree", a.length > 1 ? a[1] : "");
+            case "civic", "civico" -> civic(k, a, out);
             case "economy", "economia" -> economy(k, out);
             case "territory", "territorio" -> territory(k, pos, out);
             case "claim" -> act(k, player, ActionType.CLAIM, out, "amount", a.length > 1 ? a[1] : "1");
@@ -407,6 +419,7 @@ public final class CommandService {
         out.add("job <nome> take <qtd> <item> [armazem] · put [qtd item] · craft <qtd> <item> [entregar] · give · job cancel <nº> · jobs · bag <nome>");
         out.add("mark <spawn|praca|mina|bosque> [x y z] · marks — pontos do reino (ou use a Bandeira do Reino: /k bandeira)");
         out.add("report — o que aconteceu enquanto você esteve fora (as ordens continuam mesmo longe)");
+        out.add("petitions | approve <n> | reject <n> — pedidos que o povo faz por vontade própria; decree <lei> | decrees | revoke <n>; civic [council|king|off] — quem decide os pedidos");
         out.add("roteiro [agora | auto on|off] — roteiro de início: comida, armazém, casas, material, guarda, vida (o conselheiro ajuda)");
         out.add("life — a vida da vila: humor, casais, amizades, brigas, boatos, conversas recentes · perf — desempenho do Core");
         out.add("call [nome] · follow [nome] [minutos] · dismiss [nome] — chama até onde você está (no Manager: tecla G)");
@@ -907,6 +920,53 @@ public final class CommandService {
                     + (c.captives > 0 ? " · " + c.captives + " cativo(s)" : ""));
             if (!c.result.isBlank()) out.add("   " + c.result);
         }
+    }
+
+    private void petitions(Kingdom k, List<String> out) {
+        var all = core.civic().petitions(k.id);
+        out.add("# Petições do povo (modo: " + k.civic + ")");
+        if (all.isEmpty()) { out.add("Ninguém pediu nada ainda."); return; }
+        int shown = 0;
+        for (int i = all.size() - 1; i >= 0 && shown < 12; i--, shown++) {
+            var p = all.get(i);
+            String st = switch (p.status) {
+                case PENDING -> "⚠ pendente";
+                case APPROVED -> "✓ aprovada";
+                case REJECTED -> "✗ rejeitada";
+                case EXPIRED -> "· sem resposta";
+            };
+            out.add("#" + p.number + " " + st + " — «" + p.authorName + "»: " + p.text + " (" + p.reason + ")"
+                    + (p.verdict.isBlank() ? "" : " [" + p.verdict + "]"));
+        }
+        if (!core.civic().pending(k.id).isEmpty()) out.add("Use: approve <n> | reject <n>");
+    }
+
+    private void petitionVerdict(Kingdom k, UUID player, String[] a, boolean approve, List<String> out) {
+        if (a.length < 2) { out.add("Uso: " + (approve ? "approve" : "reject") + " <número da petição>"); return; }
+        act(k, player, ActionType.PETITION, out, "petition", a[1], "verdict", approve ? "approve" : "reject");
+    }
+
+    private void decrees(Kingdom k, List<String> out) {
+        out.add("# Leis do reino");
+        if (k.decrees.isEmpty()) { out.add("Nenhum decreto ainda. Use: decree <texto>"); return; }
+        for (var d : k.decrees)
+            out.add("#" + d.number + (d.active ? " ✓ " : " · ") + d.text + (d.effect.equals("NONE") ? "" : " [" + d.effect + "]") + " — " + d.authorName);
+    }
+
+    private void civic(Kingdom k, String[] a, List<String> out) {
+        if (a.length < 2) {
+            out.add("# Vontade própria: " + k.civic);
+            out.add("council = o conselho decide pedidos do povo sozinho; king = só você decide; off = o povo não pede nada.");
+            return;
+        }
+        String m = a[1].toLowerCase(Locale.ROOT);
+        switch (m) {
+            case "council", "conselho" -> k.civic = "council";
+            case "king", "rei" -> k.civic = "king";
+            case "off", "desligado" -> k.civic = "off";
+            default -> { out.add("✗ Modos: council, king, off."); return; }
+        }
+        out.add("✓ Modo cívico: " + k.civic + ".");
     }
 
     private void economy(Kingdom k, List<String> out) {

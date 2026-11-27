@@ -54,6 +54,7 @@ public final class OrdersSelfTest {
         cli.setNotifier((p, lines) -> async.addAll(lines));
         cli.execute(player, "Andraus", new Pos(0, 64, 0), "found Reino de Andraus");
         Kingdom k = core.kingdomOfPlayer(player);
+        k.civic = "off"; // estes testes medem o efeito exato das ordens; a vontade própria tem suíte própria (CivicSelfTest)
         for (ResourceType r : List.of(ResourceType.FOOD, ResourceType.WOOD, ResourceType.STONE)) k.stock.put(r, 3000.0);
         king(new Pos(0, 64, 0), null);
 
@@ -118,6 +119,55 @@ public final class OrdersSelfTest {
         check("chat \"soldados, vão para a praça\" leva o grupo", go != null && go.members.size() >= 2);
         seconds(40);
         check("chegaram à praça", go != null && go.members.stream().map(core::npc).allMatch(n -> n.pos.distXZ(go.target) <= 12));
+
+        // ---------------------------------------------------------------- 4b. "chame todos aqui, o rei ordena": falar e agir batem
+        sendHome(k); // a ordem anterior termina
+        Pos callAt = new Pos(60, 64, 60);
+        king(callAt, null);
+        Npc farmer = prof(k, Profession.FARMER);
+        List<String> viaNpc = talk(farmer, "Chame todos aqui, o rei ordena.");
+        check("falando com um súdito, \"chame todos aqui\" vira ação de verdade (não só conversa)", viaNpc.stream().anyMatch(x -> x.startsWith("✓ MOVE")));
+        Campaign callAll = core.warfare().campaigns(k.id).stream()
+                .filter(c -> c.kind == Campaign.Kind.MOVE && c.live() && c.target.distXZ(callAt) <= 4).findFirst().orElse(null);
+        long subjects = core.citizens(k.id).stream().filter(n -> n.office != Office.KING).count();
+        check("…chama o povo todo, não um só (" + (callAll == null ? 0 : callAll.members.size()) + " de " + subjects + ")",
+                callAll != null && callAll.members.size() >= subjects - 2);
+        check("…e ninguém é escolhido \"líder\" só por ter ouvido a ordem", callAll != null && callAll.commanderId == null);
+        if (callAll != null) seconds((int) ((callAll.arriveTick - core.tick()) / 20) + 5);
+        check("todos chegam até o rei e esperam as ordens", callAll != null && callAll.status == Campaign.Status.HOLDING
+                && callAll.members.stream().map(core::npc).allMatch(n -> n.pos.distXZ(callAt) <= 12));
+        for (int w = 0; w < 500 && callAll != null && callAll.live(); w += 5) seconds(5); // o prazo padrão (5 min) acaba sozinho
+        check("passado o prazo voltam à rotina", callAll != null && callAll.members.stream().map(core::npc).allMatch(n -> n.campaignId == null));
+        List<String> viaCouncil = order("chame todos aqui, o rei ordena");
+        check("o conselho também executa o chamado", viaCouncil.stream().anyMatch(x -> x.startsWith("✓ MOVE")));
+        sendHome(k);
+        List<String> byGroup = talk(farmer, "Convoquem os soldados na praça.");
+        check("\"convoquem os soldados na praça\" leva só os soldados", byGroup.stream().anyMatch(x -> x.startsWith("✓ MOVE")));
+        sendHome(k);
+        // a LLM que escreve SUMMON(who=…) ou SUMMON(npc="todos") cai na mesma ação, sem depender do humor do modelo
+        var viaLlm = core.actions().execute(com.kingdomsai.core.action.ActionRequest.of(k.id, player, com.kingdomsai.core.action.ActionRequest.ActorKind.PLAYER,
+                com.kingdomsai.core.action.ActionType.SUMMON, com.kingdomsai.core.action.ActionRequest.Source.LLM, "who", "soldados"));
+        check("SUMMON(who=soldados) chama o grupo: " + viaLlm.message(), viaLlm.ok() && viaLlm.message().contains("vão"));
+        sendHome(k);
+        var viaAll = core.actions().execute(com.kingdomsai.core.action.ActionRequest.of(k.id, player, com.kingdomsai.core.action.ActionRequest.ActorKind.PLAYER,
+                com.kingdomsai.core.action.ActionType.SUMMON, com.kingdomsai.core.action.ActionRequest.Source.LLM, "npc", "todos"));
+        check("SUMMON(npc=todos) também: " + viaAll.message(), viaAll.ok());
+        sendHome(k);
+        check("/k call todos chama o povo", say("call todos").stream().anyMatch(x -> x.startsWith("✓")));
+        sendHome(k);
+        var one = core.actions().execute(com.kingdomsai.core.action.ActionRequest.of(k.id, player, com.kingdomsai.core.action.ActionRequest.ActorKind.PLAYER,
+                com.kingdomsai.core.action.ActionType.SUMMON, com.kingdomsai.core.action.ActionRequest.Source.LLM, "npc", farmer.name));
+        check("chamar uma pessoa pelo nome continua igual (SUMMON de um só)", one.ok() && one.message().contains("vindo") || one.ok() && one.message().contains("aqui"));
+        core.scheduler().dismiss(farmer);
+        com.kingdomsai.core.llm.Plan recruit = new com.kingdomsai.core.llm.RuleInterpreter(core).interpret(k, null, "convoque 5 soldados");
+        check("\"convoque 5 soldados\" (com número) não vira chamado de grupo", recruit.actions().stream()
+                .noneMatch(a -> a.type() == com.kingdomsai.core.action.ActionType.MOVE && "true".equals(a.params().get("call"))));
+        // ordem que o jogo não entende não pode ficar só na conversa: o rei é avisado de que nada foi feito
+        List<String> idle = order("organize um torneio de xadrez");
+        check("ordem sem ação avisa que nada foi feito (nada de fingir que cumpriu)", idle.stream().anyMatch(x -> x.startsWith("⚠") && x.contains("nada foi feito")));
+        List<String> idleNpc = talk(farmer, "Organize um torneio de xadrez.");
+        check("…também quando o rei fala com um súdito", idleNpc.stream().anyMatch(x -> x.startsWith("⚠") && x.contains("nada foi feito")));
+        check("pergunta comum não gera aviso", order("como está a vila?").stream().noneMatch(x -> x.contains("nada foi feito")));
 
         // ---------------------------------------------------------------- 5. o estoque do reino mora nos baús
         Building storage = core.construction().planAt(k, BlueprintLibrary.get("storage"), new Pos(40, 64, 0), true);
@@ -213,6 +263,17 @@ public final class OrdersSelfTest {
 
     private static void runUntilDone(PhysicalJob j, int maxSeconds) {
         for (int s = 0; s < maxSeconds && j != null && j.status.live(); s++) seconds(1);
+    }
+
+    /** Encerra os chamados em andamento sem gastar os minutos de espera: todos voltam para casa. */
+    private static void sendHome(Kingdom k) {
+        long until = core.tick();
+        for (Campaign c : core.warfare().campaigns(k.id))
+            if (c.live()) {
+                core.warfare().retreat(c);
+                until = Math.max(until, c.returnTick);
+            }
+        seconds((int) ((until - core.tick()) / 20) + 3);
     }
 
     private static void seconds(int s) {

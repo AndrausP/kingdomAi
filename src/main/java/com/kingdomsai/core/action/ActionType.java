@@ -41,7 +41,8 @@ public enum ActionType {
     CANCEL_JOB(Permission.ASSIGN_WORK, true, List.of(), "job? (número) | npc?"),
     MARK(Permission.CLAIM, true, List.of("kind"),
             "kind (spawn|praca|mina|bosque), x?, y?, z? (padrão: o bloco que o rei mira), remove? (true = apagar o marco)"),
-    SUMMON(Permission.TALK, true, List.of("npc"), "npc — a pessoa vem até onde o rei está (x?, z? para outro lugar)"),
+    SUMMON(Permission.TALK, true, List.of("npc"), "npc — a pessoa vem até onde o rei está (x?, z? para outro lugar); "
+            + "VÁRIAS pessoas: who (todos | soldados | guardas | tropa | profissão) no lugar de npc, minutes? (quanto esperam, padrão 5)"),
     FOLLOW(Permission.TALK, true, List.of("npc"), "npc, minutes? (padrão 3) — a pessoa acompanha o rei"),
     DISMISS(Permission.TALK, true, List.of("npc"), "npc — dispensa quem foi chamado; volta à rotina"),
     ATTACK(Permission.COMMAND, true, List.of("target"),
@@ -55,6 +56,10 @@ public enum ActionType {
             "target (vila = todos os civis do reino | cativos | escravos | nome de alguém) — os guardas matam; só o rei manda, pede confirmação, os guardas podem se recusar"),
     ENSLAVE(Permission.JUDGE, true, List.of("target"), "target (cativos | nome | vila), work? (profissão do trabalho forçado) — só o rei manda; precisa de guardas para vigiar"),
     FREE(Permission.JUDGE, true, List.of("target"), "target (escravos | cativos | nome | todos), home? (true = cativos voltam para a terra natal)"),
+
+    DECREE(Permission.LAW, true, List.of("text"), "text (a lei, em português), effect? (NONE | CURFEW = toque de recolher | PEACE = proibido brigar | FEAST = festa)"),
+    REVOKE(Permission.LAW, true, List.of("decree"), "decree (número da lei)"),
+    PETITION(Permission.LAW, true, List.of("petition", "verdict"), "petition (número), verdict (approve | reject)"),
 
     // Previstas na arquitetura, chegam em fases futuras
     MOVE(Permission.ASSIGN_WORK, true, List.of("to"),

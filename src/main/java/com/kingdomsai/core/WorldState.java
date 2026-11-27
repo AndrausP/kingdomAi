@@ -11,7 +11,7 @@ import java.util.*;
 
 /** Todo o estado salvo do mundo. Cada entidade tem UUID — nunca só o nome. */
 public final class WorldState {
-    public static final int SCHEMA_VERSION = 6;
+    public static final int SCHEMA_VERSION = 7;
 
     public int schemaVersion = SCHEMA_VERSION;
     public long seed = new Random().nextLong();
@@ -48,6 +48,9 @@ public final class WorldState {
     public int campaignCounter;
     /** Kits de trabalho e estoque inicial de bens já entregues (saves antigos recebem ao abrir) (v5). */
     public boolean kitsGranted = true;
+    /** Petições dos súditos (v7). */
+    public Map<UUID, com.kingdomsai.core.civic.Petition> petitions = new LinkedHashMap<>();
+    public int petitionCounter;
     public List<GameEvent> events = new ArrayList<>();
 
     public WorldState() {}

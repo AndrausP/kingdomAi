@@ -85,12 +85,32 @@ public final class RuleInterpreter {
             callReply = "Sigo Vossa Majestade aonde for.";
         } else if (callee != null && (t.matches(".*\\b(venha aqui|vem aqui|vem ca|venha ca|venha ate mim|chegue aqui|aproxime se|aproxime-se|come here)\\b.*")
                 // "chame o Aldren" / "traga a Bruna aqui": só com alguém citado pelo nome
-                || (callee != speaker && t.matches(".*\\b(chame|chama|traga|traz|mande vir)\\b.*")))) {
+                || (callee != speaker && !isGroupCall(t) && t.matches(".*\\b(chame|chama|traga|traz|mande vir)\\b.*")))) {
             acts.add(new Plan.PlannedAction(ActionType.SUMMON, "SUMMON", params("npc", callee.name)));
             callReply = "Estou indo, Majestade!";
         } else if (t.matches(".*\\b(pode ir|esta dispensad\\w*|dispensad\\w*|volte ao trabalho|pode voltar|dismissed)\\b.*") && callee != null) {
             acts.add(new Plan.PlannedAction(ActionType.DISMISS, "DISMISS", params("npc", callee.name)));
             callReply = "Com sua licença, Majestade. Volto ao trabalho.";
+        }
+
+        // --- leis e petições ("decrete que ...", "fica proibido brigar", "aprove a petição 2", "recuse o pedido")
+        if (acts.isEmpty() && k != null) {
+            Matcher dm = Pattern.compile("(?i)\\b(?:decrete|decretar|decreto|promulgue|promulgar)\\s*:?\\s*(?:que\\s+)?(.{6,})").matcher(text);
+            Matcher pm = Pattern.compile("(?i)^\\s*(?:fica(?:m)?\\s+(?:decretad\\w+|proibid\\w+).*)$").matcher(text);
+            String law = dm.find() ? dm.group(1).trim() : pm.find() ? pm.group().trim() : null;
+            if (law != null && !t.contains("?")) {
+                acts.add(new Plan.PlannedAction(ActionType.DECREE, "DECREE", params("text", law, "effect", com.kingdomsai.core.civic.Decree.guessEffect(law))));
+                reply = "Será lei, Majestade: " + law;
+            } else if (t.matches(".*\\b(aprov\\w+|aceit\\w+|autoriz\\w+|rejeit\\w+|recus\\w+|neg(?:ue|ar|a))\\b.*\\b(peticao|peticoes|pedido|pedidos)\\b.*")) {
+                boolean yes = t.matches(".*\\b(aprov\\w+|aceit\\w+|autoriz\\w+)\\b.*");
+                Matcher nm = Pattern.compile("(\\d+)").matcher(t);
+                var pend = core.civic().pending(k.id);
+                String num = nm.find() ? nm.group(1) : pend.isEmpty() ? null : String.valueOf(pend.get(0).number);
+                if (num != null) {
+                    acts.add(new Plan.PlannedAction(ActionType.PETITION, "PETITION", params("petition", num, "verdict", yes ? "approve" : "reject")));
+                    reply = yes ? "Que seja feita a vontade do rei: petição #" + num + " aprovada." : "Petição #" + num + " recusada.";
+                }
+            }
         }
 
         // --- marcos ("marque aqui como spawn", "a mina é aqui")
@@ -266,6 +286,10 @@ public final class RuleInterpreter {
         Matcher prod = Pattern.compile("(\\d+)\\s+(espadas|armas|swords|weapons)").matcher(t);
         if (prod.find()) reply = productionAnswer(k, speaker, Integer.parseInt(prod.group(1)));
 
+        Plan.PlannedAction groupCall = acts.stream().filter(a -> a.type() == ActionType.MOVE && "true".equals(a.params().get("call"))).findFirst().orElse(null);
+        if (reply == null && groupCall != null)
+            reply = "Às suas ordens, Majestade: estou chamando " + groupLabel(groupCall.params().get("who"))
+                    + ("aqui".equals(groupCall.params().get("to")) ? " até Vossa Majestade." : " para " + placeLabel(groupCall.params().get("to")) + ".");
         if (reply == null && callReply != null && speaker != null && callee == speaker) reply = callReply;
         if (reply == null && job != null && speaker != null && speaker.office != Office.ADVISOR)
             reply = acknowledge(speaker) + " Deixe comigo.";
@@ -390,14 +414,18 @@ public final class RuleInterpreter {
             acts.add(new Plan.PlannedAction(ActionType.TRAIN, "TRAIN", p));
             return;
         }
+        // chamar o GRUPO até o rei ("chame todos aqui", "convoque o povo", "chamem os soldados para a praça"):
+        // sem lugar, é onde o rei está; com número ("convoque 5 soldados") é recrutar, não chamar
+        boolean callGroup = isGroupCall(t) && acts.stream().noneMatch(a -> a.type() == ActionType.RECRUIT);
+        if (callGroup && place == null) place = "aqui";
         // ir para / reunir / ficar
-        boolean moveVerb = t.matches(".*\\b(va|vai|vao|vamos|venha|venham|ide|reuna|reunam|junte|juntem|leve|levem|fique|fiquem|espere|esperem|"
+        boolean moveVerb = callGroup || t.matches(".*\\b(va|vai|vao|vamos|venha|venham|ide|reuna|reunam|junte|juntem|leve|levem|fique|fiquem|espere|esperem|"
                 + "marche|marchem|sigam|siga|corra|corram|apresente-se|apresentem-se|aguardem|aguarde|posicione|posicionem)\\b.*");
         if (!moveVerb || place == null) return;
-        if (t.matches(".*\\bvenha (aqui|ca)\\b.*") && !t.matches(".*\\b(todos|soldados|guardas|tropa)\\b.*")) return; // "venha aqui" = chamar (SUMMON)
+        if (!callGroup && t.matches(".*\\bvenha (aqui|ca)\\b.*") && !t.matches(".*\\b(todos|soldados|guardas|tropa)\\b.*")) return; // "venha aqui" = chamar (SUMMON)
         Map<String, String> p = params("to", place);
         String group = t.matches(".*\\b(soldados)\\b.*") ? "soldados" : t.matches(".*\\b(guardas)\\b.*") ? "guardas"
-                : t.matches(".*\\b(tropa|tropas|exercito|militares|homens)\\b.*") ? "tropa" : t.matches(".*\\b(todos|todo mundo|povo)\\b.*") ? "todos" : null;
+                : t.matches(".*\\b(tropa|tropas|exercito|militares|homens)\\b.*") ? "tropa" : t.matches(".*\\b(todos|todas|todo mundo|povo|moradores|suditos|subditos|aldeoes|gente)\\b.*") ? "todos" : null;
         if (group == null) {
             Profession prof = professionAnywhere(t, null);
             if (prof != null && t.matches(".*\\b\\w+(os|as|es)\\b.*") && !t.matches(".*\\b(mina|fazenda|lavoura)\\b.*")) group = prof.name();
@@ -405,14 +433,58 @@ public final class RuleInterpreter {
         boolean plural = t.matches(".*\\b(vao|venham|reunam|juntem|levem|fiquem|esperem|marchem|sigam|corram|aguardem|posicionem|apresentem-se)\\b.*");
         if (group == null && plural && speaker != null && speaker.office.allows(com.kingdomsai.core.npc.Permission.COMMAND)) group = "tropa";
         if (group != null) p.put("who", group);
-        if (speaker != null && speaker.office != Office.ADVISOR && speaker.office != Office.KING) p.put("npc", speaker.name);
+        // num chamado de grupo ninguém "lidera": todos vêm até o rei (quem ouviu a ordem já está no grupo)
+        if (callGroup) {
+            p.put("call", "true");
+        } else if (speaker != null && speaker.office != Office.ADVISOR && speaker.office != Office.KING) p.put("npc", speaker.name);
         else {
             Npc who = npcMentioned(k, t, null);
             if (who != null) p.put("npc", who.name);
         }
         if (!p.containsKey("npc") && !p.containsKey("who")) return;
         if (minutes != null) p.put("minutes", minutes);
+        else if (callGroup) p.put("minutes", "5"); // o rei chamou para dar ordens: esperam um tempo
         acts.add(new Plan.PlannedAction(ActionType.MOVE, "MOVE", p));
+    }
+
+    private static final String GROUP_WORD = ".*\\b(todos|todas|todo mundo|povo|moradores|suditos|subditos|aldeoes|gente|soldados|guardas|tropa|tropas|exercito|militares|homens)\\b.*";
+    private static final String CALL_VERB = ".*\\b(cham(e|em|a|ar)|convoc(ar|a|am)|convoqu(e|em))\\b.*";
+
+    /** "chame todos aqui", "convoque o povo", "chamem os soldados": chamar um GRUPO. Com número é recrutar; com negação não é ordem. */
+    static boolean isGroupCall(String t) {
+        return t.matches(GROUP_WORD) && t.matches(CALL_VERB) && !t.matches(".*\\d.*") && !t.matches(".*\\b(nao|nunca|ninguem)\\b.*") && !looksLikeQuestion(t);
+    }
+
+    /** O texto soa como uma ordem (verbo de ação no imperativo), não como pergunta nem conversa? Usado para avisar quando uma ordem não virou ação. */
+    public static boolean looksLikeOrder(String text) {
+        String t = Text.norm(text == null ? "" : text);
+        if (t.isBlank() || looksLikeQuestion(t)) return false;
+        return t.matches("^(?:\\w+[,!]?\\s+){0,3}?" + NEW_ORDER + "\\b.*");
+    }
+
+    private static String placeLabel(String to) {
+        String w = to == null ? "" : Text.norm(to);
+        return switch (w) {
+            case "praca", "centro" -> "a praça";
+            case "quartel", "caserna" -> "o quartel";
+            case "campo" -> "o campo de treino";
+            case "mina", "pedreira" -> "a mina";
+            case "bosque", "floresta" -> "o bosque";
+            case "forja" -> "a forja";
+            case "armazem" -> "o armazém";
+            case "fazenda", "lavoura" -> "a fazenda";
+            case "biblioteca" -> "a biblioteca";
+            case "portao" -> "o portão";
+            case "entrada", "spawn" -> "a entrada da vila";
+            default -> to;
+        };
+    }
+
+    private static String groupLabel(String who) {
+        String w = who == null ? "" : Text.norm(who);
+        if (w.matches("(todos|todas|todo mundo|povo|moradores|suditos|subditos|aldeoes|gente)")) return "todo o povo";
+        if (w.matches("(tropa|tropas|exercito|militares|homens)")) return "a tropa";
+        return "os " + w;
     }
 
     /** Quem decide: o NPC com quem o rei fala, se for general/capitão; senão um general/capitão citado pelo nome. */

@@ -234,6 +234,11 @@ public final class CoreSelfTest {
         passed += op[0];
         failed += op[1];
 
+        // 22. Vontade própria: petições, decretos, conselho
+        int[] cv = CivicSelfTest.run();
+        passed += cv[0];
+        failed += cv[1];
+
         System.out.println("\n" + passed + " passaram, " + failed + " falharam.");
         System.exit(failed == 0 ? 0 : 1);
     }

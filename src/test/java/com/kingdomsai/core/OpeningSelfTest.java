@@ -97,6 +97,7 @@ public final class OpeningSelfTest {
         Game g2 = newGame("Reino Largado");
         g2.cli().execute(g2.player(), "Andraus", new Pos(0, 64, 0), "roteiro auto off");
         Kingdom k2 = g2.k();
+        k2.civic = "off"; // "largado" = ninguém age, nem o povo por vontade própria
         KingdomsCore c2 = g2.core();
         check("dá para desligar o conselheiro automático", !k2.openingAuto);
         boolean famine2 = false;

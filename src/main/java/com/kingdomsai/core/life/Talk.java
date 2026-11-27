@@ -39,7 +39,8 @@ public final class Talk {
         Memory gossip = gossipFor(core, a, b);
         List<Topic> options = new ArrayList<>();
         List<Double> weights = new ArrayList<>();
-        if (ab.rivalry > 60 || a.trait(Trait.AGGRESSION) > 70 && ab.rivalry > 40) add(options, weights, Topic.ARGUMENT, 3.0);
+        boolean peace = k != null && core.civic().has(k, com.kingdomsai.core.civic.Decree.PEACE) && a.trait(Trait.AGGRESSION) <= 85;
+        if (!peace && (ab.rivalry > 60 || a.trait(Trait.AGGRESSION) > 70 && ab.rivalry > 40)) add(options, weights, Topic.ARGUMENT, 3.0);
         if (ab.affection > 75 && ba.affection > 70 && a.partnerId == null && b.partnerId == null && ab.trust > 55)
             add(options, weights, Topic.ROMANCE, 2.5);
         if (a.partnerId != null && a.partnerId.equals(b.id)) add(options, weights, Topic.ROMANCE, 1.5);

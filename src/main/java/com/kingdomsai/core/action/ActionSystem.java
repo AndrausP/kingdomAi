@@ -72,7 +72,8 @@ public final class ActionSystem {
         return execute(r, false);
     }
 
-    private ActionResult execute(ActionRequest r, boolean confirmed) {
+    private ActionResult execute(ActionRequest asked, boolean confirmed) {
+        ActionRequest r = Validators.groupCall(core, asked); // "chame todos" = chamado de grupo (MOVE), não SUMMON de um nome só
         ActionResult rej = validate(r);
         if (rej != null) {
             if (r.source() != ActionRequest.Source.DIRECTOR)
@@ -128,6 +129,14 @@ public final class ActionSystem {
                     List<String> steps = core.director().pursue(k, com.kingdomsai.core.ai.KingdomDirector.goalOf(r.param("goal")), r.actorId());
                     yield ActionResult.ok("O conselho cuidou de " + r.param("goal") + ":\n   " + String.join("\n   ", steps));
                 }
+                case DECREE -> {
+                    UUID aid = null;
+                    try { aid = r.param("author_id") == null ? null : UUID.fromString(r.param("author_id")); } catch (IllegalArgumentException ignored) { }
+                    yield core.civic().enact(k, r.param("text"), r.param("effect"), r.param("author"), aid, r.intParam("petition", 0));
+                }
+                case REVOKE -> core.civic().revoke(k, Integer.parseInt(r.param("decree").replace("#", "").trim()));
+                case PETITION -> core.civic().decide(k, Integer.parseInt(r.param("petition").replace("#", "").trim()),
+                        r.param("verdict").trim().toLowerCase().startsWith("a"), null);
                 case MOVE -> move(k, r);
                 case RETREAT -> ActionResult.ok(core.warfare().retreat(core.warfare().find(k.id, r.param("campaign"))));
                 case SETTLE -> settle(k, r);

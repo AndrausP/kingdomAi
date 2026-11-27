@@ -146,7 +146,12 @@ public final class LifeSystem {
     }
 
     public boolean asleep(Npc n, long t) {
-        return asleep(n, t, nightShift(n));
+        boolean night = nightShift(n);
+        if (!night && core.civic() != null && Math.floorMod(t, DAY) >= 13500) {
+            var k = core.kingdom(n.kingdomId);
+            if (core.civic().has(k, com.kingdomsai.core.civic.Decree.CURFEW)) return true; // toque de recolher
+        }
+        return asleep(n, t, night);
     }
 
     public static boolean asleep(Npc n, long t, boolean nightShift) {
@@ -943,6 +948,8 @@ public final class LifeSystem {
         sb.append("Hora: ").append(t / 1000 + 6 > 23 ? t / 1000 - 18 : t / 1000 + 6).append("h. Humor: ").append(moodWord(n))
                 .append(". Fome ").append((int) n.hunger).append(", energia ").append((int) n.energy).append(", companhia ").append((int) n.social)
                 .append(", saúde ").append((int) n.health).append(", medo ").append((int) n.fear).append(" (0-100; 100 = satisfeito, exceto medo).\n");
+        String laws = core.civic().lawsLine(k);
+        if (!laws.isBlank()) sb.append(ContextBuilder.sanitize(laws)).append('\n');
         sb.append("Casa: ").append(Places.home(core, n) != null ? "sim" : "não (dorme ao relento)");
         Npc p = n.partnerId == null ? null : core.npc(n.partnerId);
         if (p != null) sb.append(". Par: ").append(p.name);

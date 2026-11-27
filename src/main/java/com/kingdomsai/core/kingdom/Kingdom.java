@@ -33,6 +33,10 @@ public final class Kingdom {
 
     public KingdomPersonality personality = KingdomPersonality.balanced();
     public Laws laws = new Laws();
+    /** Leis em texto livre (v7), contador e modo cívico: council (o conselho decide) | king (só o rei) | off. */
+    public java.util.List<com.kingdomsai.core.civic.Decree> decrees = new java.util.ArrayList<>();
+    public int decreeCounter;
+    public String civic = "council";
 
     /** Reputação perante o mundo. */
     public double honor = 60;

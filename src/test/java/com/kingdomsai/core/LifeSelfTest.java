@@ -64,6 +64,7 @@ public final class LifeSelfTest {
         cli = new CommandService(core);
         cli.execute(player, "Andraus", new Pos(0, 64, 0), "found Reino Vivo");
         Kingdom k = core.kingdomOfPlayer(player);
+        k.civic = "off"; // estes testes medem o efeito exato das ordens; a vontade própria tem suíte própria (CivicSelfTest)
         k.openingAuto = false;
         k.foundedTick -= com.kingdomsai.core.ai.Opening.PERIOD; // reino já estabelecido: sem a carência do começo (testada no roteiro)
         core.updatePlayerPos(player, new Pos(0, 64, 0));

@@ -41,7 +41,11 @@ public final class Migrations {
             // Campos novos com padrão; nada a converter.
             root.addProperty("schemaVersion", 6);
         }
-        // if (v < 7) { ... }
+        if (v < 7) {
+            // v6 → v7: vontade própria — petições, decretos e modo cívico. Campos novos com padrão; nada a converter.
+            root.addProperty("schemaVersion", 7);
+        }
+        // if (v < 8) { ... }
     }
 
     /** Garante campos não nulos após carregar (Gson ignora inicializadores para campos ausentes em alguns casos). */
@@ -60,6 +64,11 @@ public final class Migrations {
         if (s.jobs == null) s.jobs = new LinkedHashMap<>();
         if (s.forcedChunks == null) s.forcedChunks = new LinkedHashSet<>();
         if (s.playerLastSeen == null) s.playerLastSeen = new HashMap<>();
+        if (s.petitions == null) s.petitions = new LinkedHashMap<>();
+        for (var k : s.kingdoms.values()) {
+            if (k.decrees == null) k.decrees = new ArrayList<>();
+            if (k.civic == null || k.civic.isBlank()) k.civic = "council";
+        }
         if (s.campaigns == null) s.campaigns = new LinkedHashMap<>();
         for (var c : s.campaigns.values()) {
             if (c.members == null) c.members = new ArrayList<>();

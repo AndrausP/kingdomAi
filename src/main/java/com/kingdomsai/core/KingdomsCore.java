@@ -69,6 +69,7 @@ public final class KingdomsCore {
     private final com.kingdomsai.core.economy.TreasurySystem treasury;
     private final com.kingdomsai.core.event.AwayReport reports;
     private final com.kingdomsai.core.life.LifeSystem life;
+    private final com.kingdomsai.core.civic.CivicSystem civic;
     private final com.kingdomsai.core.ai.Opening opening;
     /** Desempenho: tempo médio e máximo de um tick do Core (ms) na última janela de 60 s. */
     private final long[] perfWindow = new long[60];
@@ -101,6 +102,7 @@ public final class KingdomsCore {
         this.treasury = new com.kingdomsai.core.economy.TreasurySystem(this);
         this.reports = new com.kingdomsai.core.event.AwayReport(this);
         this.life = new com.kingdomsai.core.life.LifeSystem(this);
+        this.civic = new com.kingdomsai.core.civic.CivicSystem(this);
         this.opening = new com.kingdomsai.core.ai.Opening(this);
         wireReactions();
         if (!state.kitsGranted) { // save antigo (v4 ou antes): moradores recebem o kit do ofício; reinos, as reservas
@@ -186,6 +188,7 @@ public final class KingdomsCore {
         state.tick++;
         long t = state.tick;
         if (t % 20 == 0) {
+            civic.tickSecond();  // vontade própria: petições e decretos
             life.tickSecond();   // necessidades, humor, intenções, conversas, reflexos (antes do agendador decidir o destino)
             scheduler.tickSecond();
             work.tickSecond();   // zera e marca quem está em cadeia (onDuty)
@@ -224,6 +227,10 @@ public final class KingdomsCore {
         for (int i = 0; i < n; i++) sum += perfWindow[i];
         double avg = n == 0 ? 0 : sum / (double) n / 20 / 1e6;
         return new double[]{avg, Math.max(perfWindowMax, perfMaxNanos) / 1e6};
+    }
+
+    public com.kingdomsai.core.civic.CivicSystem civic() {
+        return civic;
     }
 
     public com.kingdomsai.core.life.LifeSystem life() {

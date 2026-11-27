@@ -117,6 +117,32 @@ public final class ClaudeCodeSelfTest {
         check("pasta de trabalho é a vazia do jogo", fake.lastDir.equals(work));
         check("arquivo de regras apagado depois", !Files.exists(work.resolve(fake.systemName)));
 
+        // 4b. A queixa de verdade: a IA só FALA ("vou chamar todos") e não propõe ação. O jogo não pode deixar isso virar teatro.
+        core.updatePlayerPos(player, new Pos(0, 64, 0));
+        core.llm().setClaudeCodeProvider(new ClaudeCodeProvider(new FakeClaude(claudeResult("{\"reply\":\"Vou chamar todos, Majestade!\",\"actions\":[]}")), false, work, 300));
+        async.clear();
+        cli.execute(player, "Andraus", new Pos(0, 64, 0), "npc talk " + smith.name + " Chame todos aqui, o rei ordena.");
+        await(core, async);
+        print(async);
+        check("a IA só disse \"vou chamar todos\": o jogo completa com o chamado de verdade",
+                async.stream().anyMatch(s -> s.contains("Vou chamar todos")) && async.stream().anyMatch(s -> s.startsWith("✓ MOVE") && s.contains("vão para")));
+        for (Npc n : core.citizens(k.id)) n.campaignId = null;
+        core.llm().setClaudeCodeProvider(new ClaudeCodeProvider(new FakeClaude(claudeResult(
+                "{\"reply\":\"Já chamo todos!\",\"actions\":[{\"type\":\"SUMMON\",\"params\":{\"npc\":\"todos\"}}]}")), false, work, 300));
+        async.clear();
+        cli.execute(player, "Andraus", new Pos(0, 64, 0), "npc talk " + smith.name + " Chame todos aqui, o rei ordena.");
+        await(core, async);
+        print(async);
+        check("SUMMON(npc=todos) escrito pela IA vira chamado de grupo (e não duplica)",
+                async.stream().filter(s -> s.startsWith("✓") && s.contains("vão para")).count() == 1);
+        core.llm().setClaudeCodeProvider(new ClaudeCodeProvider(new FakeClaude(claudeResult(
+                "{\"reply\":\"Claro, vou organizar o torneio!\",\"actions\":[]}")), false, work, 300));
+        async.clear();
+        cli.execute(player, "Andraus", new Pos(0, 64, 0), "npc talk " + smith.name + " Organize um torneio de xadrez.");
+        await(core, async);
+        print(async);
+        check("promessa sem ação: o rei é avisado de que nada foi feito", async.stream().anyMatch(s -> s.startsWith("⚠") && s.contains("nada foi feito")));
+
         // 5. Claude Code fora do ar → regras, sem travar
         async.clear();
         core.llm().setClaudeCodeProvider(new ClaudeCodeProvider((c, d) -> {
@@ -174,6 +200,24 @@ public final class ClaudeCodeSelfTest {
             check("processo travado é morto no timeout (" + ms + " ms)", err.contains("não respondeu") && ms < 5000);
         }
         return new int[]{passed, failed};
+    }
+
+    private static void await(KingdomsCore core, List<String> async) throws InterruptedException {
+        for (int i = 0; i < 100 && async.isEmpty(); i++) {
+            core.step();
+            TimeUnit.MILLISECONDS.sleep(20);
+        }
+        drain(core, async);
+    }
+
+    /** Saída do `claude -p --output-format json` com este plano dentro de "result". */
+    private static String claudeResult(String planJson) {
+        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        o.addProperty("type", "result");
+        o.addProperty("subtype", "success");
+        o.addProperty("is_error", false);
+        o.addProperty("result", planJson);
+        return o.toString();
     }
 
     private static void drain(KingdomsCore core, List<String> async) throws InterruptedException {

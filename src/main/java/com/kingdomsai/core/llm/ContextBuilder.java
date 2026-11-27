@@ -58,7 +58,12 @@ public final class ContextBuilder {
                 .append("Proibido: quebrar construções, baús ou terra de outro reino (o jogo recusa). Cancelar: CANCEL_JOB.");
         sb.append("\nMarcos: MARK(kind=spawn|praca|mina|bosque) marca o ponto que o rei mira — spawn = onde chegam moradores e o rei renasce.");
         sb.append("\nMuralha: BUILD com blueprint=muralha (height 3-6) — o jogo mede a vila (veja \"Vila:\" em WORLD DATA) e cerca tudo; não invente coordenadas.");
-        sb.append("\nChamar alguém até o rei: SUMMON(npc); acompanhar: FOLLOW(npc, minutes); dispensar: DISMISS(npc).");
+        sb.append("\nChamar alguém até o rei: SUMMON(npc); chamar VÁRIOS (\"chame todos aqui\", \"convoque os soldados\"): SUMMON(who=todos|soldados|guardas|tropa|<profissão>) ")
+                .append("ou MOVE(to=aqui, who=...); acompanhar: FOLLOW(npc, minutes); dispensar: DISMISS(npc). ")
+                .append("REGRA DE OURO: só prometa o que você também propõe como ação. Se disser \"vou chamar todos\", a lista de actions TEM de trazer o SUMMON/MOVE — ")
+                .append("sem a ação nada acontece no jogo, e o rei é avisado de que foi só conversa.");
+        sb.append("\nLEIS: DECREE(text, effect?=NONE|CURFEW|PEACE|FEAST) cria uma lei em texto livre; REVOKE(decree) revoga; PETITION(petition, verdict=approve|reject) responde a um pedido do povo. ")
+                .append("O povo também pede coisas sozinho (veja \"Petições\" em /k petitions).");
         sb.append("\nORDENS QUE SE VEEM: TRAIN (o NPC que recebeu a ordem escolhe quem treina, convoca se faltar, leva ao campo e treina em formação); ")
                 .append("MOVE(to, who) leva gente de verdade a um lugar e eles ficam lá; COLETA: JOB(kind=gather, item=pedra|terra|areia|carvao|ferro|madeira, count) ")
                 .append("ou JOB(kind=clear_trees, around=vila) — o súdito vai, quebra/derruba, replanta e guarda no armazém. ")

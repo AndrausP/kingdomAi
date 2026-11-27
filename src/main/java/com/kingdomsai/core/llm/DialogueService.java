@@ -61,14 +61,48 @@ public final class DialogueService {
             return plan;
         }
         List<Plan.PlannedAction> merged = new ArrayList<>(plan.actions());
+        boolean changed = false;
         for (Plan.PlannedAction a : rules.actions()) {
+            if (isGroupCall(a)) { // "chame todos aqui": a fala do NPC não basta; sem a ação o chamado não acontece
+                boolean already = plan.actions().stream().anyMatch(x -> x.type() == com.kingdomsai.core.action.ActionType.MOVE
+                        || x.type() == com.kingdomsai.core.action.ActionType.SUMMON && (x.params().get("who") != null || isGroupName(x.params().get("npc"))));
+                if (!already) {
+                    merged.removeIf(x -> x.type() == com.kingdomsai.core.action.ActionType.SUMMON); // um nome só é parte do grupo
+                    merged.add(a);
+                    changed = true;
+                }
+                continue;
+            }
             if (a.type() == null || !EXPLICIT.contains(a.type())) continue;
             boolean present = plan.actions().stream().anyMatch(x -> x.type() == a.type()
                     || (x.type() == com.kingdomsai.core.action.ActionType.ATTACK || x.type() == com.kingdomsai.core.action.ActionType.OCCUPY)
                     && (a.type() == com.kingdomsai.core.action.ActionType.ATTACK || a.type() == com.kingdomsai.core.action.ActionType.OCCUPY));
-            if (!present) merged.add(a);
+            if (!present) {
+                merged.add(a);
+                changed = true;
+            }
         }
-        return merged.size() == plan.actions().size() ? plan : new Plan(plan.reply(), merged);
+        return changed ? new Plan(plan.reply(), merged) : plan;
+    }
+
+    private static boolean isGroupCall(Plan.PlannedAction a) {
+        return a.type() == com.kingdomsai.core.action.ActionType.MOVE && "true".equals(a.params().get("call"));
+    }
+
+    private static boolean isGroupName(String npc) {
+        return npc != null && Text.norm(npc).matches("(todos|todas|todo mundo|povo|moradores|suditos|subditos|aldeoes|gente|soldados|guardas|tropa|tropas|exercito|militares|homens|everyone|all)");
+    }
+
+    /**
+     * Ordem que não virou ação: sem isto o NPC "responde que vai fazer" e o rei acha que foi feito. O aviso diz a verdade:
+     * foi só conversa, nada aconteceu.
+     */
+    private static List<String> warnIfOnlyTalk(List<String> lines, Plan plan, String text) {
+        if (!plan.actions().isEmpty() || !RuleInterpreter.looksLikeOrder(text)) return lines;
+        List<String> out = new ArrayList<>(lines);
+        out.add("⚠ Isso não virou ação — nada foi feito; a resposta acima foi só conversa. Diga de outro jeito "
+                + "(ex.: \"chame todos aqui\", \"soldados, vão para a praça\", \"construam uma casa\") ou veja /k help.");
+        return out;
     }
 
     public void talk(UUID playerId, String playerName, Npc npc, String text, Consumer<Reply> callback) {
@@ -87,7 +121,7 @@ public final class DialogueService {
         core.llm().submit(req).thenAcceptAsync(res -> {
             Plan plan = kingdomForActions == null || res.fallback() || "regras".equals(res.provider()) || "mock".equals(res.provider())
                     ? res.plan() : withExplicitOrders(pk, npc, text, res.plan());
-            List<String> lines = kingdomForActions == null ? List.of() : execute(kingdomForActions, playerId, plan, npc, text);
+            List<String> lines = kingdomForActions == null ? List.of() : warnIfOnlyTalk(execute(kingdomForActions, playerId, plan, npc, text), plan, text);
             npc.level = npc.level.atLeast(IntelligenceLevel.CONTEXTUAL);
             npc.lastDecision = res.plan().toJson();
             callback.accept(new Reply(npc.name, res.plan().reply(), lines, res.provider(), res.fallback(), res.note()));
@@ -108,7 +142,7 @@ public final class DialogueService {
         LlmRequest req = core.contextBuilder().councilOrder(k, text);
         core.llm().submit(req).thenAcceptAsync(res -> {
             Plan plan = res.fallback() || "mock".equals(res.provider()) ? res.plan() : withExplicitOrders(k, null, text, res.plan());
-            List<String> lines = execute(k.id, playerId, plan, null, text);
+            List<String> lines = warnIfOnlyTalk(execute(k.id, playerId, plan, null, text), plan, text);
             if (adv != null) adv.lastDecision = res.plan().toJson();
             callback.accept(new Reply(adv != null ? adv.name + " (Conselheiro)" : "Conselho", res.plan().reply(), lines,
                     res.provider(), res.fallback(), res.note()));
@@ -149,12 +183,13 @@ public final class DialogueService {
                     || t == com.kingdomsai.core.action.ActionType.MOVE) params.putIfAbsent("order", Text.truncate(orderText, 120));
             // quem recebe a ordem é quem cumpre: o instrutor do treino, quem lidera o grupo, o construtor que vai à obra
             boolean doer = listener != null && listener.office != com.kingdomsai.core.npc.Office.ADVISOR && listener.office != com.kingdomsai.core.npc.Office.KING;
-            if ((t == com.kingdomsai.core.action.ActionType.TRAIN || t == com.kingdomsai.core.action.ActionType.MOVE) && doer && params.get("npc") == null)
+            if ((t == com.kingdomsai.core.action.ActionType.TRAIN || t == com.kingdomsai.core.action.ActionType.MOVE) && doer && params.get("npc") == null
+                    && !"true".equals(params.get("call"))) // chamado de grupo: todos vêm até o rei, ninguém lidera
                 params.put("npc", listener.name);
             if (t == com.kingdomsai.core.action.ActionType.BUILD && doer && listener.profession == com.kingdomsai.core.npc.Profession.BUILDER
                     && params.get("builder") == null) params.put("builder", listener.name);
             if ((t == com.kingdomsai.core.action.ActionType.SUMMON || t == com.kingdomsai.core.action.ActionType.FOLLOW
-                    || t == com.kingdomsai.core.action.ActionType.DISMISS) && listener != null && params.get("npc") == null)
+                    || t == com.kingdomsai.core.action.ActionType.DISMISS) && listener != null && params.get("npc") == null && params.get("who") == null)
                 params.put("npc", listener.name);
             // o conselho delega: a obra vai para o construtor com menos serviço
             if (council && t == com.kingdomsai.core.action.ActionType.BUILD && params.get("builder") == null) {

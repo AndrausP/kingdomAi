@@ -87,6 +87,19 @@ public final class Validators {
                 if (!law.startsWith("consc") && !law.startsWith("serv") && !law.startsWith("migr"))
                     return ActionResult.reject("invalid_param", "Leis disponíveis: conscription, migration.");
             }
+            case DECREE -> {
+                String tx = r.param("text").trim();
+                if (tx.length() < 6 || tx.length() > 200) return ActionResult.reject("invalid_param", "A lei deve ter entre 6 e 200 caracteres.");
+                String ef = r.param("effect");
+                if (ef != null && !ef.isBlank() && !ef.trim().toUpperCase().matches("NONE|CURFEW|PEACE|FEAST"))
+                    return ActionResult.reject("invalid_param", "effect deve ser NONE, CURFEW, PEACE ou FEAST.");
+            }
+            case REVOKE, PETITION -> {
+                String key = r.type() == ActionType.REVOKE ? "decree" : "petition";
+                if (!r.param(key).trim().matches("#?\\d+")) return ActionResult.reject("invalid_param", key + " deve ser um número.");
+                if (r.type() == ActionType.PETITION && !r.param("verdict").trim().toLowerCase().matches("approve|reject|aprovar|rejeitar"))
+                    return ActionResult.reject("invalid_param", "verdict deve ser approve ou reject.");
+            }
             case GIVE -> {
                 if (ResourceType.parse(r.param("resource")) == null)
                     return ActionResult.reject("invalid_param", "Recurso desconhecido: " + r.param("resource") + ".");
@@ -527,6 +540,36 @@ public final class Validators {
         }
         for (Npc n : core.warfare().targets(k, r.param("target"))) if (!n.isFree()) out.add(n);
         return out;
+    }
+
+    /** Palavras que a LLM e a CLI usam para "várias pessoas" no lugar de um nome. */
+    private static final String GROUP_WORDS = "(todos|todas|todo mundo|toda a gente|povo|geral|moradores|suditos|subditos|aldeoes|gente|"
+            + "soldados|guardas|tropa|tropas|exercito|militares|homens|everyone|everybody|all)";
+
+    /**
+     * Chamar VÁRIAS pessoas (who = todos | soldados | guardas | tropa | profissão, ou npc = "todos") não é um SUMMON de um nome só:
+     * vira um MOVE para onde o rei está (ou x z) com o mesmo grupo. Assim chat, CLI e LLM fazem exatamente a mesma coisa, e
+     * "vou chamar todos" nunca fica só na fala.
+     */
+    public static ActionRequest groupCall(KingdomsCore core, ActionRequest r) {
+        if (r.type() != ActionType.SUMMON) return r;
+        Kingdom k = core.kingdom(r.kingdomId());
+        String who = r.param("who") == null ? "" : r.param("who").trim();
+        String npc = r.param("npc") == null ? "" : r.param("npc").trim();
+        boolean npcIsGroup = false;
+        if (who.isBlank() && !npc.isBlank()) {
+            String n = com.kingdomsai.core.common.Text.norm(npc);
+            npcIsGroup = n.matches(GROUP_WORDS)
+                    || k != null && core.findNpc(k.id, npc) == null && Profession.parse(n.replaceAll("s$", "")) != null;
+            if (!npcIsGroup) return r; // um nome só: SUMMON normal
+            who = npc;
+        } else if (who.isBlank()) return r;
+        Map<String, String> p = new java.util.HashMap<>(r.params());
+        if (npcIsGroup) p.remove("npc"); // com "who" explícito, "npc" (se for alguém de verdade) vai à frente
+        p.put("who", who);
+        p.put("to", r.param("x") != null && r.param("z") != null ? r.param("x").trim() + " " + r.param("z").trim() : "aqui");
+        p.putIfAbsent("minutes", "5");
+        return new ActionRequest(r.kingdomId(), r.actorId(), r.actorKind(), ActionType.MOVE, p, r.source());
     }
 
     /** Ordens presas à posição/mira do rei: quebrar, marcar, chamar. */
